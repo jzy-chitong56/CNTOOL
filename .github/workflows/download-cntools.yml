@@ -1,0 +1,66 @@
+name: Download CN tools
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-cntools
+  cancel-in-progress: false
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download archives to temp
+        shell: bash
+        run: |
+          set -euo pipefail
+          urls=(
+            "http://zezula.net/download/mpqeditor_cn.zip"
+            "http://zezula.net/download/cascview_cn.zip"
+          )
+          mkdir -p "$RUNNER_TEMP/cntool-dl"
+          for url in "${urls[@]}"; do
+            file="$(basename "$url")"
+            echo "::group::Downloading $file"
+            curl --fail --location --retry 3 --retry-delay 5 --connect-timeout 20 \
+                 --output "$RUNNER_TEMP/cntool-dl/$file" "$url"
+            test -s "$RUNNER_TEMP/cntool-dl/$file"
+            unzip -tq "$RUNNER_TEMP/cntool-dl/$file" > /dev/null
+            echo "OK: $file ($(stat -c%s "$RUNNER_TEMP/cntool-dl/$file") bytes)"
+            echo "::endgroup::"
+          done
+
+      - name: Replace archives in CNTOOL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p CNTOOL
+          for src in "$RUNNER_TEMP"/cntool-dl/*.zip; do
+            file="$(basename "$src")"
+            echo "Removing existing CNTOOL/$file (if any)"
+            rm -f "CNTOOL/$file"
+            mv "$src" "CNTOOL/$file"
+            echo "Placed CNTOOL/$file"
+          done
+          ls -l CNTOOL
+
+      - name: Commit and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CNTOOL
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "chore(CNTOOL): update archives"
+          git push
